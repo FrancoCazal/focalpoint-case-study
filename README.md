@@ -8,13 +8,13 @@
 
 ## TL;DR
 
-Focal Point is a production-oriented ERP + ecommerce SaaS that consolidates inventory, sales, CRM, finance, electronic invoicing, a per-tenant storefront with online payments, and AI-powered customer interactions into a single multi-tenant platform. It was built to give Paraguayan SMBs an integrated alternative to the typical mix of spreadsheets, legacy desktop ERPs, disconnected WhatsApp conversations, and ad-hoc Tiendanube-style storefronts, while remaining compliant with SIFEN (the national e-invoicing system).
+Focal Point is a production-oriented ERP + ecommerce SaaS that consolidates inventory, sales, CRM, finance, reports, electronic invoicing, a per-tenant storefront with online payments, and AI-powered customer interactions into a single multi-tenant platform. It was built to give Paraguayan SMBs an integrated alternative to the typical mix of spreadsheets, legacy desktop ERPs, disconnected WhatsApp conversations, and ad-hoc Tiendanube-style storefronts, while remaining compliant with SIFEN (the national e-invoicing system).
 
-**Stack:** Django 5.x · DRF · Channels · Next.js · PostgreSQL 17 (schema-per-tenant via `django-tenants`) · Valkey/Redis · LangGraph + OpenAI · Meta WhatsApp Cloud API · PagoPar · AWS (EC2, RDS, ElastiCache, S3, CloudFront, SES) · Terraform · GitHub Actions · Sentry + Prometheus + Grafana.
+**Stack:** Django 5.x · DRF · Channels · Next.js · PostgreSQL 17 (schema-per-tenant via `django-tenants`) · Valkey/Redis · LangGraph + LangChain + OpenAI · Meta WhatsApp Cloud API · PagoPar · AWS (EC2, RDS, ElastiCache, S3, CloudFront, SES) · Terraform · GitHub Actions · Sentry + structlog + Prometheus + Grafana.
 
 **Status:** Production system. Core ERP modules, per-tenant ecommerce storefront, and the WhatsApp AI agent are live, running on a single AWS region for active tenants in retail and services.
 
-**Role:** Co-founder & Founding Engineer. I co-founded Focal Point with my partners and built its backend and AI.
+**Role:** Founding Engineer · Backend & AI. I was one of its three co-founders; my part was the backend, the infrastructure and the AI.
 
 **My tenure:** Dec 2023 – Sep 2026. The company continues to operate; this case study covers the system as I built and ran it.
 
@@ -29,7 +29,7 @@ Paraguayan SMBs operate under a specific set of constraints that off-the-shelf E
 - **Existing tools are fragmented.** A typical SMB stack looks like: a desktop accounting tool from the 2000s, Excel for inventory, WhatsApp for sales, a separate billing tool for SIFEN, and no shared source of truth.
 - **Price sensitivity is high.** Enterprise ERPs (SAP, Oracle, Odoo Enterprise) are out of reach. Self-hosted Odoo requires technical staff most SMBs don't have.
 
-The opportunity: a multi-tenant SaaS that bundles the operational basics (inventory, sales, CRM, HR, finance, reporting), is SIFEN-native, and treats WhatsApp as a first-class interface, with AI agents that can answer customer questions and capture orders without human intervention.
+The opportunity: a multi-tenant SaaS that bundles the operational basics (inventory, sales, CRM, finance, reporting), is SIFEN-native, and treats WhatsApp as a first-class interface, with AI agents that can answer customer questions and capture orders without human intervention.
 
 ---
 
@@ -69,7 +69,7 @@ Tenants are routed by subdomain (`<tenant>.<platform>`). A `TenantMainMiddleware
 
 **Tradeoffs accepted:**
 
-- **Migrations are slower.** A schema migration runs once per tenant: seconds at today's single-digit count, minutes if tenants reach the hundreds, a problem at thousands. Mitigation: migrations are run in parallel batches, and breaking changes are gated behind feature flags.
+- **Migrations are slower.** A schema migration runs once per tenant: seconds at the current scale, minutes if tenants reach the hundreds, a problem at thousands. Mitigation: migrations are run in parallel batches, and breaking changes are gated behind feature flags.
 - **Connection pooling is more complex.** Each schema effectively requires its own search path. Mitigation: middleware sets `search_path` per request; no persistent per-tenant connections.
 - **Cross-tenant analytics requires a separate path.** Solved via a dedicated reporting layer in the `public` schema fed by per-tenant aggregates.
 
@@ -122,11 +122,11 @@ Request
 
 ### 4.2 Why EC2 + Terraform over ECS or Kubernetes?
 
-For the current scale (single instance, single region, single-digit active tenants), EC2 with systemd-managed services is the right level of complexity:
+For the current scale (single instance, single region), EC2 with systemd-managed services is the right level of complexity:
 
 - **Operational surface is small.** One instance, one Nginx, one Gunicorn, one Uvicorn (Channels), Celery worker, Celery beat. All managed by systemd. Logs go to Vector → CloudWatch.
 - **Deploys are boring.** GitHub Actions handles deploys: `git pull` + `systemctl restart`. No image registry, no container orchestrator, no surprises.
-- **Terraform handles everything else.** 8+ modules (network, security groups, RDS, EC2, ALB, S3, ElastiCache, CloudFront, ASG, monitoring) provision the full stack reproducibly.
+- **Terraform handles everything else.** 8 modules (network, security groups, RDS, EC2, ALB, S3, ElastiCache, CloudFront) provision the full stack reproducibly.
 - **The migration path to ECS is preserved.** The Django app is already container-friendly; moving to ECS is a packaging change rather than a rewrite.
 
 What we'd do differently at scale: introduce ECS Fargate as soon as we need a second instance for HA, and move the database migration step out of the deploy script into a separate gated job.
@@ -142,7 +142,7 @@ The platform runs two agents over the same ERP, plus a knowledge base each tenan
 - **Human handoff:** when a customer asks for a person, the handoff node first tries the knowledge base. If that doesn't settle it, LangGraph's `interrupt()` pauses the graph until an operator resumes it. Staff can also pause a single conversation, a global kill switch turns the agent off, and customers can opt out.
 - **State:** the graph is checkpointed per tenant and conversation in Redis/Valkey with explicit TTLs, so a conversation survives a restart.
 
-**The staff copilot** is a second agent for the business's own team, reachable from the dashboard over WebSocket and from WhatsApp for enabled staff. Its tools cover sales, inventory, orders, delivery, clients and expenses; every write shows a preview first and runs only after the user confirms. A contract test covers its tenant isolation.
+**The staff copilot** is a second agent for the business's own team: a LangChain tool-calling agent, reachable from the dashboard over WebSocket and from WhatsApp for enabled staff. Its tools cover sales, inventory, orders, delivery, clients and expenses; every write shows a preview first and runs only after the user confirms. A contract test covers its tenant isolation.
 
 **The knowledge base** is per tenant. Staff upload PDF, DOCX, XLSX, CSV, Markdown or text files; the text is extracted, then cleaned and structured by an LLM pass, and the catalog syncs in from the ERP. Embeddings live in pgvector with an HNSW index, and retrieval is hybrid (Postgres full-text + vector) fused with Reciprocal Rank Fusion. It moved from an in-memory index to pgvector behind per-tenant flags: on the canary tenant the new search returned the same top result on 10 of 10 queries, with 0.97 average top-5 overlap.
 
@@ -171,14 +171,11 @@ What started as a bare-bones `SITE` layer evolved into a full per-tenant storefr
 
 **What the layered architecture bought us:** building ecommerce didn't require new auth, billing, or invoicing infrastructure. The `SITE` layer was already isolated in the middleware chain, anonymous-by-default, and pointed at the same tenant schemas. Most of the work was product surface instead of platform plumbing.
 
-### 4.6 Observability from day one
-
-Wired in from the first deploy:
+### 4.6 Observability
 
 - **Sentry** for exceptions, with tenant context attached to every event.
-- **Silk** for SQL profiling in development and staging.
-- **Prometheus + Grafana** for request rates, latency percentiles, Celery queue depth, AI cost per tenant.
-- **Vector → CloudWatch** for structured log shipping.
+- **Prometheus** metrics for request rates, latency percentiles, Celery queue depth and AI cost per tenant, with **Grafana** dashboards.
+- **structlog** for structured logs, shipped by **Vector → CloudWatch**.
 
 This pays off operationally every week. The most common cause of a production issue is a tenant-specific data shape we didn't anticipate; tenant-tagged error reports turn an hour of investigation into a five-minute fix.
 
@@ -207,7 +204,8 @@ This pays off operationally every week. The most common cause of a production is
         │                  │                  │
    RDS PostgreSQL    ElastiCache         S3 + SES
    (small instance)  Valkey              (media, certificates,
-                     (serverless)         transactional email)
+                     (node-based          transactional email)
+                     replication group)
 ```
 
 All provisioned via Terraform (`infra/modules/`). Environments (`production/`, `staging/`) share modules; only variables differ.
@@ -243,7 +241,7 @@ That balance is what I bring to engineering work: enough seniority to know when 
 
 ## Contact
 
-Franco Cazal · Co-founder & Founding Engineer, Focal Point (Dec 2023 – Sep 2026)
+Franco Cazal · Founding Engineer · Backend & AI, Focal Point (Dec 2023 – Sep 2026)
 
 - Portfolio · [francocazal.com](https://francocazal.com)
 - Email · [contact@francocazal.com](mailto:contact@francocazal.com)
