@@ -12,7 +12,7 @@ Focal Point is a production-oriented ERP + ecommerce SaaS that consolidates inve
 
 **Stack:** Django 5.x · DRF · Channels · Next.js · PostgreSQL 17 (schema-per-tenant via `django-tenants`) · Valkey/Redis · LangGraph + LangChain + OpenAI · Meta WhatsApp Cloud API · PagoPar · AWS (EC2, RDS, ElastiCache, S3, CloudFront, SES) · Terraform · GitHub Actions · Sentry + structlog + Prometheus + Grafana.
 
-**Status:** Production system. Core ERP modules, per-tenant ecommerce storefront, and the WhatsApp AI agent are live, running on a single AWS region for active tenants in retail and services.
+**Status:** Production system. Core ERP modules, per-tenant ecommerce storefront, and the WhatsApp AI agent are live, running on a single AWS region for paying tenants in retail and services.
 
 **Role:** Founding Engineer · Backend & AI. I was one of its three co-founders; my part was the backend, the infrastructure and the AI.
 
@@ -144,6 +144,8 @@ The platform runs two agents over the same ERP, plus a knowledge base each tenan
 
 **The staff copilot** is a second agent for the business's own team: a LangChain tool-calling agent, reachable from the dashboard over WebSocket and from WhatsApp for enabled staff. Its tools cover sales, inventory, orders, delivery, clients and expenses; every write shows a preview first and runs only after the user confirms. A contract test covers its tenant isolation.
 
+**The MCP server** (June 2025 – January 2026) exposed the ERP's inventory, sales and general tools to the agents and to external clients: a remote FastAPI service speaking JSON-RPC 2.0, with OAuth/OIDC, token auth and per-tenant scoping. In January 2026 in-process LangGraph tools replaced it.
+
 **The knowledge base** is per tenant. Staff upload PDF, DOCX, XLSX, CSV, Markdown or text files; the text is extracted, then cleaned and structured by an LLM pass, and the catalog syncs in from the ERP. Embeddings live in pgvector with an HNSW index, and retrieval is hybrid (Postgres full-text + vector) fused with Reciprocal Rank Fusion. It moved from an in-memory index to pgvector behind per-tenant flags: on the canary tenant the new search returned the same top result on 10 of 10 queries, with 0.97 average top-5 overlap.
 
 - **Cost discipline:** every LLM call is logged per tenant with token counts and USD cost. Routing and summaries run on a smaller model than the answers, and long conversations are compacted; together that cut LLM cost per resolved interaction by ~25%.
@@ -214,7 +216,7 @@ All provisioned via Terraform (`infra/modules/`). Environments (`production/`, `
 
 ## 6. Current status
 
-- **In production** with active tenants in retail and services.
+- **In production** with paying tenants in retail and services.
 - **Live modules:** inventory, sales, CRM, finance basics, electronic invoicing (SIFEN), per-tenant ecommerce storefront with PagoPar checkout, WhatsApp AI agent, platform backoffice.
 - **Operational baseline:** all SIFEN invoices reconciled asynchronously and surfaced per-tenant; AI cost tracked per call and visible in the platform admin dashboard; tenant-scoped error reporting via Sentry with per-tenant tagging.
 
