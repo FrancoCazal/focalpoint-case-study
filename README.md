@@ -14,7 +14,7 @@ Focal Point is a production-oriented ERP + ecommerce SaaS that consolidates inve
 
 **Status:** Production system. Core ERP modules, per-tenant ecommerce storefront, and the WhatsApp AI agent are live, running on a single AWS region for paying tenants in retail and services.
 
-**Role:** Founding Engineer · Backend & AI. I was one of its three co-founders; my part was the backend, the infrastructure and the AI.
+**Role:** Founding Engineer · Backend & AI. I owned the backend, the infrastructure and the AI.
 
 **My tenure:** Dec 2023 – Sep 2026. The company continues to operate; this case study covers the system as I built and ran it.
 
